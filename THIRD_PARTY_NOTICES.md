@@ -26,6 +26,29 @@ MoYue Reader bundles or depends on the following third-party components.
   (including providing corresponding source) or obtain a commercial PyMuPDF license.
 - License text: `LICENSES/PyMuPDF-AGPL-3.0.txt` (also at https://www.gnu.org/licenses/agpl-3.0.html)
 
+## RapidOCR / PaddleOCR models
+
+- Project: https://github.com/RapidAI/RapidOCR
+- Version bundled: RapidOCR 3.10.0
+- License: Apache-2.0
+- Bundled OCR models: PP-OCRv6 detection/classification/recognition models (PaddleOCR project, Apache-2.0)
+- License text: `LICENSES/Apache-2.0.txt`
+- The OCR engine runs fully offline; no images or text are uploaded.
+
+## ONNX Runtime
+
+- Project: https://onnxruntime.ai/
+- Version bundled: 1.32.0
+- License: MIT
+- License text: `LICENSES/ONNX-Runtime-MIT.txt`
+
+## OpenCV
+
+- Project: https://opencv.org/
+- License: Apache-2.0
+- Used only by the bundled OCR engine for image preprocessing; no camera or network access.
+- License text: `LICENSES/Apache-2.0.txt`
+
 ## PyInstaller
 
 - Project: https://pyinstaller.org/

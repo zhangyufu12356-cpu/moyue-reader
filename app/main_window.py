@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import os
-from typing import List, Optional
+from typing import List, Optional, Tuple
+from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QPoint, QSize, Qt, QTimer
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut
@@ -28,7 +29,15 @@ from .bookmarks_page import BookmarksPage
 from .dialogs import BookDetailsDialog, SettingsDialog
 from .library import LibraryPage
 from .models import LibraryBook
-from .parsers import BookParseError, SUPPORTED_EXTENSIONS, parse_book
+from .ocr import (
+    OcrCancelled,
+    OcrError,
+    OcrUnavailableError,
+    ocr_available,
+    ocr_pdf_book,
+    save_ocr_epub,
+)
+from .parsers import BookParseError, ScannedPdfError, SUPPORTED_EXTENSIONS, parse_book
 from .reader import ReaderPage
 from .storage import Store
 from .theme import Theme, app_stylesheet, get_theme, icon
@@ -368,6 +377,7 @@ class MainWindow(QMainWindow):
         imported: List[LibraryBook] = []
         duplicates = 0
         errors = []
+        scanned: List[Tuple[str, int]] = []
         for index, path in enumerate(unique):
             progress.setValue(index)
             progress.setLabelText(f"正在导入  {os.path.basename(path)}")
@@ -379,12 +389,17 @@ class MainWindow(QMainWindow):
                 content = parse_book(path)
                 book = self.store.add_book(content, path)
                 imported.append(book)
+            except ScannedPdfError as exc:
+                scanned.append((path, exc.page_count))
             except BookParseError as exc:
                 errors.append(f"{os.path.basename(path)}：{exc}")
             except Exception as exc:
                 errors.append(f"{os.path.basename(path)}：{exc}")
         progress.setValue(len(unique))
         progress.close()
+
+        if scanned:
+            imported.extend(self._ocr_scanned_pdfs(scanned, errors))
 
         self.library.refresh(preserve_scroll=True)
         self.bookmarks.refresh(preserve_scroll=True)
@@ -412,6 +427,82 @@ class MainWindow(QMainWindow):
                 "部分文件未能导入",
                 f"有 {len(errors)} 个文件导入失败：\n\n{details}",
             )
+
+    def _ocr_scanned_pdfs(
+        self, scanned: List[Tuple[str, int]], errors: List[str]
+    ) -> List[LibraryBook]:
+        if not scanned:
+            return []
+        if not ocr_available():
+            for path, _ in scanned:
+                errors.append(f"{os.path.basename(path)}：扫描版 PDF 需要 OCR 组件，当前版本未安装")
+            return []
+        total_pages = sum(max(0, pages) for _, pages in scanned)
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("扫描版 PDF")
+        dialog.setIcon(QMessageBox.Question)
+        if len(scanned) == 1:
+            detail = f"《{Path(scanned[0][0]).stem}》共 {scanned[0][1]} 页，没有文字层。"
+        else:
+            detail = f"发现 {len(scanned)} 个扫描版 PDF，共 {total_pages} 页，没有文字层。"
+        dialog.setText(f"{detail}\n\n是否使用内置 OCR 识别并加入书架？")
+        dialog.setInformativeText(
+            "识别在本机离线进行，不会上传文件。页数较多时需要几分钟，期间可以取消。"
+        )
+        start_button = dialog.addButton("开始 OCR", QMessageBox.AcceptRole)
+        dialog.addButton("暂不", QMessageBox.RejectRole)
+        dialog.exec()
+        if dialog.clickedButton() is not start_button:
+            self._show_toast("已跳过扫描版 PDF")
+            return []
+
+        imported: List[LibraryBook] = []
+        for path, page_count in scanned:
+            progress = QProgressDialog(
+                "正在准备 OCR…", "取消", 0, max(1, page_count), self
+            )
+            progress.setWindowTitle("OCR 识别")
+            progress.setWindowModality(Qt.WindowModal)
+            progress.setMinimumWidth(520)
+            progress.setMinimumDuration(0)
+            progress.setAutoClose(False)
+            progress.setAutoReset(False)
+            progress.setValue(0)
+            progress.show()
+            QApplication.processEvents()
+
+            def report(current: int, total: int, message: str) -> bool:
+                progress.setMaximum(max(1, total))
+                progress.setValue(max(0, min(current, total)))
+                progress.setLabelText(message)
+                QApplication.processEvents()
+                return not progress.wasCanceled()
+
+            try:
+                result = ocr_pdf_book(path, report)
+                content = result.content
+                content.description = (
+                    f"OCR · {result.page_count} 页\n原文件：{os.path.basename(path)}"
+                )
+                ocr_dir = self.store.root / "ocr"
+                epub_path = save_ocr_epub(content, ocr_dir)
+                book = self.store.add_book(content, str(epub_path))
+                imported.append(book)
+                self._show_toast(f"OCR 完成：{content.title}")
+            except OcrCancelled:
+                progress.close()
+                self._show_toast("已取消 OCR")
+                break
+            except OcrUnavailableError as exc:
+                errors.append(f"{os.path.basename(path)}：{exc}")
+                break
+            except (OcrError, OSError) as exc:
+                errors.append(f"{os.path.basename(path)}：{exc}")
+            except Exception as exc:
+                errors.append(f"{os.path.basename(path)}：OCR 失败：{exc}")
+            finally:
+                progress.close()
+        return imported
 
     def open_external_file(self, path: str) -> None:
         if not os.path.isfile(path):

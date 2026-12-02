@@ -157,11 +157,31 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--data-dir", default="", help="自定义书库数据目录")
     parser.add_argument("--version", action="store_true", help="显示版本号")
     parser.add_argument("--smoke-test", nargs="?", const="", default=None, metavar="DIR", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--ocr-smoke",
+        nargs=2,
+        metavar=("PDF", "EPUB"),
+        default=None,
+        help=argparse.SUPPRESS,
+    )
     args, qt_args = parser.parse_known_args(argv)
 
     if args.version:
         print(f"{APP_NAME} {__version__}")
         return 0
+
+    if args.ocr_smoke:
+        from .ocr import ocr_pdf_book, write_epub
+
+        pdf_path, epub_path = args.ocr_smoke
+        try:
+            result = ocr_pdf_book(pdf_path)
+            write_epub(result.content, Path(epub_path))
+            print(f"OCR OK pages={result.page_count} chapters={len(result.content.chapters)}")
+            return 0
+        except Exception as exc:
+            print(f"OCR FAILED: {exc}", file=sys.stderr)
+            return 2
 
     smoke = args.smoke_test is not None
     if smoke:

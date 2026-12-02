@@ -1,5 +1,11 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import os
+
+from PyInstaller.utils.hooks import collect_data_files
+
+rapidocr_datas = collect_data_files("rapidocr", includes=["**/*.onnx", "**/*.yaml", "**/*.txt"])
+
 a = Analysis(
     ["run_moyue.py"],
     pathex=[],
@@ -7,11 +13,15 @@ a = Analysis(
     datas=[
         ("assets", "assets"),
         ("samples", "samples"),
+        *rapidocr_datas,
     ],
     hiddenimports=[
         "PySide6.QtSvg",
         "PySide6.QtTest",
         "pymupdf",
+        "rapidocr",
+        "onnxruntime",
+        "cv2",
     ],
     hookspath=[],
     hooksconfig={},
@@ -26,6 +36,12 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+
+# OCR only performs still-image preprocessing; the FFmpeg video backend is not needed.
+a.binaries = [
+    item for item in a.binaries
+    if not os.path.basename(item[0]).lower().startswith("opencv_videoio_ffmpeg")
+]
 pyz = PYZ(a.pure)
 
 exe = EXE(

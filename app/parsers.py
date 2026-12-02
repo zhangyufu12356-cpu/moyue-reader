@@ -43,6 +43,14 @@ class BookParseError(Exception):
     pass
 
 
+class ScannedPdfError(BookParseError):
+    """PDF 是图片/扫描件，没有可用的文字层。"""
+
+    def __init__(self, message: str, page_count: int = 0) -> None:
+        super().__init__(message)
+        self.page_count = int(page_count or 0)
+
+
 def _looks_like_heading(line: str) -> bool:
     text = line.strip().strip("\ufeff")
     if not text or len(text) > 64:
@@ -995,9 +1003,10 @@ def parse_pdf(path: str) -> BookContent:
                 pages_lines.append([])
         all_lines = [line for lines in pages_lines for line in lines]
         if not all_lines:
-            raise BookParseError(
+            raise ScannedPdfError(
                 "这个 PDF 没有可提取的文字，可能是扫描版/图片版。"
-                "需要先用 OCR 工具转成文字版 PDF 或 TXT。"
+                "可以使用墨阅的 OCR 识别，或先用 OCR 工具转成文字版。",
+                page_count=page_count,
             )
 
         body_size = _pdf_body_size(all_lines)
@@ -1008,9 +1017,10 @@ def parse_pdf(path: str) -> BookContent:
         total_text = "\n\n".join(text for text in page_texts if text).strip()
         compact_length = len(re.sub(r"\s+", "", total_text))
         if len(total_text) < 20 or (page_count >= 5 and compact_length < page_count * 2):
-            raise BookParseError(
+            raise ScannedPdfError(
                 "这个 PDF 几乎没有可提取的文字，可能是扫描版/图片版。"
-                "需要先用 OCR 工具转成文字版 PDF 或 TXT。"
+                "可以使用墨阅的 OCR 识别，或先用 OCR 工具转成文字版。",
+                page_count=page_count,
             )
         if total_text.count("\ufffd") > max(10, len(total_text) * 0.08):
             raise BookParseError("PDF 的文字编码异常，无法可靠提取正文。")

@@ -10,8 +10,17 @@ from unittest.mock import patch
 import pymupdf
 
 from app.models import BookContent, Chapter
+from app.ocr import (
+    OcrLine,
+    OcrParagraph,
+    _is_heading,
+    _paragraphs_for_page,
+    _paragraphs_to_chapters,
+    write_epub,
+)
 from app.parsers import (
     BookParseError,
+    ScannedPdfError,
     decode_text,
     parse_book,
     parse_epub,
@@ -248,8 +257,9 @@ class PdfParserTests(unittest.TestCase):
         with temp_dir() as tmp:
             path = Path(tmp) / "扫描件.pdf"
             self.make_pdf(path, scanned=True)
-            with self.assertRaises(BookParseError):
+            with self.assertRaises(ScannedPdfError) as caught:
                 parse_pdf(str(path))
+            self.assertGreater(caught.exception.page_count, 0)
 
     def test_encrypted_pdf_is_rejected(self):
         with temp_dir() as tmp:
@@ -266,6 +276,59 @@ class PdfParserTests(unittest.TestCase):
             doc.close()
             with self.assertRaises(BookParseError):
                 parse_pdf(str(path))
+
+
+class OcrTests(unittest.TestCase):
+    def test_paragraph_grouping_uses_indentation_and_headings(self):
+        lines = [
+            OcrLine("这是第一段的第一行。", 100, 100, 700, 130),
+            OcrLine("这是第一段的第二行。", 100, 150, 700, 180),
+            OcrLine("这是第二段。", 145, 210, 700, 240),
+            OcrLine("狂人日记", 320, 280, 480, 330),
+        ]
+        paragraphs = _paragraphs_for_page(lines, 0)
+        self.assertGreaterEqual(len(paragraphs), 3)
+        self.assertEqual(paragraphs[-1].text, "狂人日记")
+        self.assertGreater(paragraphs[-1].height, paragraphs[0].height * 1.5)
+
+    def test_chapters_from_ocr_paragraphs(self):
+        paragraphs = [
+            OcrParagraph("自序", 58, 0, 300, 500),
+            OcrParagraph("我要给阿Q做正传。", 38, 0, 100, 700),
+            OcrParagraph("狂人日记", 58, 1, 300, 500),
+            OcrParagraph("今天晚上，很好的月光。", 38, 1, 100, 700),
+        ]
+        chapters = _paragraphs_to_chapters(paragraphs)
+        self.assertEqual([chapter.title for chapter in chapters], ["自序", "狂人日记"])
+        self.assertIn("阿Q", chapters[0].text)
+        self.assertIn("月光", chapters[1].text)
+
+    def test_body_short_lines_are_not_headings(self):
+        self.assertFalse(_is_heading(OcrParagraph("七", 44, 0, 100, 180, 1), 38, 100))
+        self.assertFalse(
+            _is_heading(OcrParagraph("他不以为然了。", 38, 0, 100, 600, 2), 38, 100)
+        )
+        self.assertTrue(_is_heading(OcrParagraph("狂人日记", 58, 0, 300, 500, 1), 38, 100))
+
+    def test_ocr_epub_roundtrip(self):
+        with temp_dir() as tmp:
+            content = BookContent(
+                title="OCR 测试书",
+                author="测试作者",
+                fmt="ocr",
+                chapters=[
+                    Chapter("自序", "第一段。\n\n第二段。"),
+                    Chapter("狂人日记", "今天晚上，很好的月光。"),
+                ],
+                word_count=20,
+            )
+            path = Path(tmp) / "ocr-test.epub"
+            write_epub(content, path)
+            parsed = parse_epub(str(path))
+            self.assertEqual(parsed.title, "OCR 测试书")
+            self.assertEqual(parsed.author, "测试作者")
+            self.assertEqual([chapter.title for chapter in parsed.chapters], ["自序", "狂人日记"])
+            self.assertIn("月光", parsed.chapters[1].text)
 
 
 class StorageTests(unittest.TestCase):
