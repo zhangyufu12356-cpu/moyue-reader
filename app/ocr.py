@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import tempfile
@@ -21,6 +22,7 @@ from .models import BookContent, Chapter, count_words
 from .notes import looks_like_note_definition
 
 OCR_DPI = 220
+AUX_PREFIX = "\u200b\u200b"
 ProgressCallback = Callable[[int, int, str], bool]
 
 
@@ -62,6 +64,7 @@ class OcrParagraph:
     x0: float
     x1: float
     line_count: int = 1
+    auxiliary: bool = False
 
 
 @dataclass
@@ -156,12 +159,21 @@ def _join_line_text(lines: Sequence[OcrLine]) -> str:
     return re.sub(r"[ \t]+", " ", output).strip()
 
 
-def _split_line_blocks(lines: List[OcrLine], body_height: float) -> List[List[OcrLine]]:
-    """按大的垂直间距切分正文块，避免把页脚注释块当成正文段落。"""
+def _split_line_blocks(
+    lines: List[OcrLine], body_height: float, rule_y: Optional[float] = None
+) -> List[List[OcrLine]]:
+    """按大的垂直间距/页脚横线切分正文块，避免把助读文字当成正文段落。"""
     blocks: List[List[OcrLine]] = []
     current: List[OcrLine] = []
     for line in lines:
-        if current and line.y0 - current[-1].y1 > max(body_height * 1.15, 20.0):
+        separated = bool(
+            current
+            and (
+                line.y0 - current[-1].y1 > max(body_height * 1.15, 20.0)
+                or (rule_y is not None and current[-1].y0 < rule_y <= line.y0)
+            )
+        )
+        if separated:
             blocks.append(current)
             current = []
         current.append(line)
@@ -170,7 +182,43 @@ def _split_line_blocks(lines: List[OcrLine], body_height: float) -> List[List[Oc
     return blocks
 
 
-def _paragraphs_for_page(lines: List[OcrLine], page_index: int) -> List[OcrParagraph]:
+def _find_horizontal_rule(image: bytes) -> Optional[float]:
+    """检测扫描页中的短横线；用于识别横线下方的助读/说明文字。"""
+    try:
+        import numpy as np
+        from PIL import Image
+
+        array = np.asarray(Image.open(io.BytesIO(image)).convert("L"))
+        height, width = array.shape
+        dark = array < 200
+        counts = dark.sum(axis=1)
+        candidates = np.flatnonzero(counts > max(20, int(width * 0.08)))
+        best_length = 0
+        best_y: Optional[float] = None
+        for y in candidates:
+            y = int(y)
+            if y < height * 0.10 or y > height * 0.94:
+                continue
+            indexes = np.flatnonzero(dark[y])
+            if indexes.size == 0:
+                continue
+            splits = np.flatnonzero(np.diff(indexes) > 1)
+            starts = np.concatenate(([0], splits + 1))
+            ends = np.concatenate((splits, [indexes.size - 1]))
+            longest = int((indexes[ends] - indexes[starts] + 1).max())
+            if longest > best_length:
+                best_length = longest
+                best_y = float(y)
+        if best_y is not None and best_length >= max(80, int(width * 0.10)):
+            return best_y
+    except Exception:
+        return None
+    return None
+
+
+def _paragraphs_for_page(
+    lines: List[OcrLine], page_index: int, rule_y: Optional[float] = None
+) -> List[OcrParagraph]:
     usable = [line for line in lines if line.text and not _is_page_number(line.text)]
     if not usable:
         return []
@@ -179,6 +227,7 @@ def _paragraphs_for_page(lines: List[OcrLine], page_index: int) -> List[OcrParag
 
     paragraphs: List[OcrParagraph] = []
     group: List[OcrLine] = []
+    group_auxiliary = False
 
     def flush() -> None:
         if not group:
@@ -193,13 +242,16 @@ def _paragraphs_for_page(lines: List[OcrLine], page_index: int) -> List[OcrParag
                     x0=min(line.x0 for line in group),
                     x1=max(line.x1 for line in group),
                     line_count=len(group),
+                    auxiliary=group_auxiliary,
                 )
             )
         group.clear()
 
-    for block in _split_line_blocks(usable, body_height):
+    for block in _split_line_blocks(usable, body_height, rule_y):
         if group:
             flush()
+        block_auxiliary = bool(rule_y is not None and block[0].y0 >= rule_y - 2)
+        group_auxiliary = block_auxiliary
         left_values = [line.x0 for line in block if len(line.text) >= 3]
         block_left = min(left_values) if left_values else min(line.x0 for line in block)
         indent_limit = max(body_height * 1.15, 18.0)
@@ -260,7 +312,8 @@ def _merge_page_boundary_paragraphs(paragraphs: List[OcrParagraph], body_height:
         previous = merged[-1]
         if (
             paragraph.page == previous.page + 1
-            and previous.page != paragraph.page
+            and not previous.auxiliary
+            and not paragraph.auxiliary
             and previous.text
             and not previous.text.endswith(_TERMINAL_PUNCT + ("”", "’", "）", "】", "》"))
             and paragraph.x0 < previous.x0 + max(body_height * 1.3, 24.0)
@@ -311,7 +364,7 @@ def _paragraphs_to_chapters(paragraphs: List[OcrParagraph]) -> List[Chapter]:
         else:
             if current_title is None:
                 current_title = "前言"
-            buffer.append(text)
+            buffer.append((AUX_PREFIX if paragraph.auxiliary else "") + text)
     flush()
 
     # 连续标题页可能产生空章节；只有一个标题的扫描书回退到按长度分段。
@@ -397,19 +450,24 @@ def ocr_pdf_book(path: str, progress: Optional[ProgressCallback] = None) -> OcrB
                 _report(progress, index, page_count, f"正在识别第 {index + 1}/{page_count} 页…")
                 page = doc.load_page(index)
                 image = _render_page(page)
+                rule_y = _find_horizontal_rule(image)
                 image_path = Path(temp_dir) / f"page-{index:04d}.png"
                 image_path.write_bytes(image)
                 try:
                     result = engine(str(image_path))
                 except Exception as exc:
                     raise OcrError(f"第 {index + 1} 页识别失败：{exc}") from exc
-                all_paragraphs.extend(_paragraphs_for_page(_lines_from_result(result, index), index))
+                lines = _lines_from_result(result, index)
+                all_paragraphs.extend(_paragraphs_for_page(lines, index, rule_y))
                 _report(progress, index + 1, page_count, f"已识别 {index + 1}/{page_count} 页")
 
         if not all_paragraphs:
             raise OcrError("没有识别到文字。请确认 PDF 页面清晰、方向正确。")
         chapters = _paragraphs_to_chapters(all_paragraphs)
-        full_text = "\n\n".join(paragraph.text for paragraph in all_paragraphs).strip()
+        full_text = "\n\n".join(
+            (AUX_PREFIX if paragraph.auxiliary else "") + paragraph.text
+            for paragraph in all_paragraphs
+        ).strip()
         if not chapters:
             from .parsers import _split_plain_text
 

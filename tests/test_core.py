@@ -12,8 +12,10 @@ import pymupdf
 from app.models import BookContent, Chapter
 from app.notes import extract_notes, note_marker_matches
 from app.ocr import (
+    AUX_PREFIX,
     OcrLine,
     OcrParagraph,
+    _find_horizontal_rule,
     _is_heading,
     _paragraphs_for_page,
     _paragraphs_to_chapters,
@@ -327,6 +329,47 @@ class NotesTests(unittest.TestCase):
 
 
 class OcrTests(unittest.TestCase):
+    def test_horizontal_rule_detection(self):
+        import io
+        from PIL import Image, ImageDraw
+
+        image = Image.new("L", (800, 1000), 255)
+        draw = ImageDraw.Draw(image)
+        draw.line((100, 700, 500, 700), fill=0, width=2)
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        rule = _find_horizontal_rule(buffer.getvalue())
+        self.assertIsNotNone(rule)
+        self.assertTrue(690 <= rule <= 710)
+
+    def test_auxiliary_block_is_flagged(self):
+        lines = [
+            OcrLine("正文第一段。", 100, 100, 700, 140),
+            OcrLine("正文第二段。", 100, 160, 700, 200),
+            OcrLine("助读文字第一行。", 100, 500, 700, 530),
+            OcrLine("助读文字第二行。", 100, 550, 700, 580),
+        ]
+        paragraphs = _paragraphs_for_page(lines, 0, rule_y=400)
+        normal = [p for p in paragraphs if not p.auxiliary]
+        auxiliary = [p for p in paragraphs if p.auxiliary]
+        self.assertTrue(normal)
+        self.assertTrue(auxiliary)
+        self.assertEqual(auxiliary[0].text, "助读文字第一行。助读文字第二行。")
+
+    def test_auxiliary_prefix_survives_epub(self):
+        with temp_dir() as tmp:
+            content = BookContent(
+                title="助读测试",
+                author="测试",
+                fmt="ocr",
+                chapters=[Chapter("一", AUX_PREFIX + "这是助读文字。")],
+                word_count=10,
+            )
+            path = Path(tmp) / "aux.epub"
+            write_epub(content, path)
+            parsed = parse_epub(str(path))
+            self.assertTrue(parsed.chapters[0].text.startswith(AUX_PREFIX))
+
     def test_paragraph_grouping_uses_indentation_and_headings(self):
         lines = [
             OcrLine("这是第一段的第一行。", 100, 100, 700, 130),

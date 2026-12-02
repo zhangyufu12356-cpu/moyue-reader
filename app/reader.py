@@ -18,7 +18,9 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontMetrics,
+    QImage,
     QKeySequence,
+    QPainter,
     QShortcut,
     QTextBlockFormat,
     QTextCharFormat,
@@ -41,6 +43,7 @@ from PySide6.QtWidgets import (
 
 from .models import BookContent, LibraryBook
 from .notes import Note, NoteExtraction, extract_notes, note_marker_matches
+from .ocr import AUX_PREFIX
 from .reader_panels import (
     NotesPanel,
     SearchDialog,
@@ -463,6 +466,16 @@ class ReaderPage(QWidget):
         paragraph_block.setTextIndent(size * 2.0)
         paragraph_block.setAlignment(alignment)
 
+        aux_size = max(10, int(size * 0.80))
+        aux_format = QTextCharFormat()
+        aux_format.setFont(QFont(family, aux_size))
+        aux_format.setForeground(QColor(theme.reader_text))
+        aux_block = QTextBlockFormat()
+        aux_block.setLineHeight(float(line_height * 88), QTextBlockFormat.ProportionalHeight.value)
+        aux_block.setBottomMargin(max(2, int(aux_size * 0.55)))
+        aux_block.setTextIndent(aux_size * 1.6)
+        aux_block.setAlignment(alignment)
+
         extraction = self._chapter_notes()
         lines = self._display_paragraphs(extraction.body if extraction.notes else (chapter.text or ""))
         note_map = extraction.by_key
@@ -478,7 +491,22 @@ class ReaderPage(QWidget):
             cursor.setCharFormat(muted)
             cursor.insertText("（本章暂无正文）")
         else:
-            for line in lines:
+            aux_started = False
+            for raw_line in lines:
+                is_aux = raw_line.startswith(AUX_PREFIX)
+                line = raw_line
+                while line.startswith(AUX_PREFIX):
+                    line = line[len(AUX_PREFIX):]
+                if is_aux:
+                    if not aux_started:
+                        self._insert_auxiliary_rule(cursor, family, size)
+                        aux_started = True
+                    cursor.insertBlock(aux_block)
+                    cursor.setCharFormat(aux_format)
+                    if line:
+                        self._insert_note_linked_text(cursor, line, aux_format, note_map)
+                    continue
+                aux_started = False
                 cursor.insertBlock(paragraph_block)
                 cursor.setCharFormat(body_format)
                 if self._is_divider(line):
@@ -539,6 +567,25 @@ class ReaderPage(QWidget):
                 bar.setValue(max(bar.minimum(), bar.value() + rect.top()))
         except Exception:
             pass
+
+    def _insert_auxiliary_rule(self, cursor: QTextCursor, family: str, size: int) -> None:
+        content_width = max(
+            280,
+            int(self.settings.get("page_width", 760)) - 24,
+        )
+        rule_width = max(120, int(content_width * 0.34))
+        image = QImage(rule_width, 2, QImage.Format.Format_ARGB32)
+        image.fill(Qt.transparent)
+        painter = QPainter(image)
+        painter.setPen(QColor(self._theme.reader_muted))
+        painter.drawLine(0, 0, rule_width - 1, 0)
+        painter.end()
+        rule_block = QTextBlockFormat()
+        rule_block.setTopMargin(max(14, int(size * 0.9)))
+        rule_block.setBottomMargin(max(2, int(size * 0.3)))
+        rule_block.setAlignment(Qt.AlignLeft)
+        cursor.insertBlock(rule_block)
+        cursor.insertImage(image)
 
     def _insert_note_linked_text(
         self,
