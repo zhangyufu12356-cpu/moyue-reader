@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+.piptmp/
+.tmp/
+.buildtmp/
+.run_temp/
+
+# Build and release artifacts
+build/
+dist/
+release/
+release_test/
+release_smoke*/
+package_smoke*/
+package_data*/
+pdf_smoke*/
+pdf_package*/
+testdata*/
+visual_data/
+shots*/
+*.log
+*.spec.bak
+
+# Local test/temporary files
+tests/_tmp/
+*.tmp
+pdf_probe.pdf
+
+# Private helper scripts / editor data
+tools/_private_github.py
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local application data (should never live in the repo)
+MoYueReader/
+墨阅数据/
+
+# Local build tooling
+.tools/
+tools/get_mingit.py
+tools/_private_github.py
