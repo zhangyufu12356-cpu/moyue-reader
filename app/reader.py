@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
 from PySide6.QtCore import (
     QEasingCurve,
@@ -26,12 +26,10 @@ from PySide6.QtGui import (
     QTextDocument,
 )
 from PySide6.QtWidgets import (
-    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
     QMenu,
-    QPushButton,
     QSizePolicy,
     QSlider,
     QTextBrowser,
@@ -467,6 +465,7 @@ class ReaderPage(QWidget):
 
         extraction = self._chapter_notes()
         lines = self._display_paragraphs(extraction.body if extraction.notes else (chapter.text or ""))
+        note_map = extraction.by_key
         if not lines:
             muted = QTextCharFormat()
             muted.setFont(QFont(family, max(12, int(size * 0.8))))
@@ -494,7 +493,7 @@ class ReaderPage(QWidget):
                     cursor.setCharFormat(divider_format)
                     cursor.insertText(line)
                 else:
-                    self._insert_note_linked_text(cursor, line, body_format, extraction)
+                    self._insert_note_linked_text(cursor, line, body_format, note_map)
 
             end_format = QTextCharFormat()
             end_format.setFont(QFont(family, max(10, int(size * 0.6))))
@@ -546,9 +545,8 @@ class ReaderPage(QWidget):
         cursor: QTextCursor,
         text: str,
         base_format: QTextCharFormat,
-        extraction: NoteExtraction,
+        by_key: Dict[str, "Note"],
     ) -> None:
-        by_key = extraction.by_key
         last = 0
         for start, end, key in note_marker_matches(text):
             if key not in by_key or start < last:
@@ -655,9 +653,6 @@ class ReaderPage(QWidget):
     def _chapter_title_value(self) -> str:
         chapter = self._chapter()
         return chapter.title if chapter is not None else ""
-
-    def _chapter_notes_count(self) -> int:
-        return len(self._chapter_notes().notes)
 
     def toggle_notes(self) -> None:
         extraction = self._chapter_notes()

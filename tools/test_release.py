@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ZIP = ROOT / "release" / "墨阅-1.3.0-win64.zip"
+ZIP = ROOT / "release" / "墨阅-1.3.1-win64.zip"
 APP = ROOT / "release" / "墨阅"
 TEST = ROOT / "release_test"
 OUT = ROOT / "release_smoke"

@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from typing import List, Optional
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, Signal, QPropertyAnimation, QEasingCurve
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal, QPropertyAnimation
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -28,7 +28,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QProgressBar,
     QPushButton,
-    QSizePolicy,
     QToolButton,
     QVBoxLayout,
     QWidget,

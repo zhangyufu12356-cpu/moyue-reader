@@ -147,5 +147,5 @@ Because the application bundles PyMuPDF (AGPL/commercial dual license), redistri
 
 ## 版本记录
 
-见 [CHANGELOG.md](CHANGELOG.md)。当前发布版本为 **1.3.0**。
+见 [CHANGELOG.md](CHANGELOG.md)。当前发布版本为 **1.3.1**。
 

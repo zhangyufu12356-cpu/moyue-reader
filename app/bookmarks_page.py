@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 
 from .models import Bookmark, LibraryBook
 from .storage import Store
-from .theme import Theme, icon, icon_pixmap
+from .theme import Theme, icon_pixmap
 from .widgets import CoverWidget, IconButton
 
 

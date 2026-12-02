@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import io
 import os
 import posixpath
 import re
@@ -11,7 +10,7 @@ from collections import Counter
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Iterable, List, Optional, Tuple
+from typing import List, Optional, Tuple
 from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 
@@ -473,7 +472,6 @@ class _EpubBook:
             raise BookParseError("EPUB 内容清单损坏。") from exc
 
         ns_opf = "{http://www.idpf.org/2007/opf}"
-        ns_dc = "{http://purl.org/dc/elements/1.1/}"
         manifest_node = next((n for n in opf.iter() if n.tag == ns_opf + "manifest"), None)
         if manifest_node is None:
             raise BookParseError("EPUB 内容清单缺少 manifest。")

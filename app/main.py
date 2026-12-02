@@ -16,7 +16,7 @@ from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication, QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from . import APP_NAME, APP_NAME_EN, __version__
+from . import APP_NAME, __version__
 from .main_window import MainWindow
 from .parsers import SUPPORTED_EXTENSIONS, parse_book
 from .storage import Store

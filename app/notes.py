@@ -32,6 +32,7 @@ class Note:
     key: str
     label: str
     text: str
+    missing: bool = False
 
 
 @dataclass(frozen=True)
@@ -115,6 +116,10 @@ def _find_trailing_note_start(lines: List[str]) -> int:
     return start
 
 
+def looks_like_note_definition(text: str) -> bool:
+    return bool(_NOTE_DEF_RE.match((text or "").strip()))
+
+
 def _parse_notes(lines: Iterable[str]) -> List[Note]:
     notes: List[Note] = []
     current: Optional[List[str]] = None
@@ -122,7 +127,7 @@ def _parse_notes(lines: Iterable[str]) -> List[Note]:
     current_label = ""
 
     def flush() -> None:
-        nonlocal current, current_key, current_label
+        nonlocal current, current_key
         if current_key and current is not None:
             text = "\n".join(part for part in current if part).strip()
             if text:
@@ -168,6 +173,23 @@ def extract_notes(text: str) -> NoteExtraction:
     if not notes:
         return NoteExtraction(body=normalized, notes=[])
     body = "\n".join(lines[:heading if heading >= 0 else start]).rstrip()
+    known = {note.key for note in notes}
+    numeric = [int(note.key) for note in notes if note.key.isdigit()]
+    upper = (max(numeric) + 20) if numeric else 200
+    for _, _, key in note_marker_matches(body):
+        if key in known:
+            continue
+        if key.isdigit() and int(key) > upper:
+            continue
+        known.add(key)
+        notes.append(
+            Note(
+                key=key,
+                label=f"[{key}]",
+                text="（未识别到对应注释内容，请核对原书扫描页）",
+                missing=True,
+            )
+        )
     return NoteExtraction(body=body, notes=notes)
 
 

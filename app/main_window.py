@@ -6,8 +6,8 @@ import os
 from typing import List, Optional, Tuple
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QPoint, QSize, Qt, QTimer
-from PySide6.QtGui import QIcon, QKeySequence, QShortcut
+from PySide6.QtCore import QByteArray, QPoint, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QProgressDialog,
-    QPushButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -29,6 +28,7 @@ from .bookmarks_page import BookmarksPage
 from .dialogs import BookDetailsDialog, SettingsDialog
 from .library import LibraryPage
 from .models import LibraryBook
+from .notes import extract_notes
 from .ocr import (
     OcrCancelled,
     OcrError,
@@ -40,7 +40,7 @@ from .ocr import (
 from .parsers import BookParseError, ScannedPdfError, SUPPORTED_EXTENSIONS, parse_book
 from .reader import ReaderPage
 from .storage import Store
-from .theme import Theme, app_stylesheet, get_theme, icon
+from .theme import Theme, app_stylesheet, get_theme
 from .widgets import LogoMark, NavButton, Toast
 from . import __version__
 
@@ -481,14 +481,26 @@ class MainWindow(QMainWindow):
             try:
                 result = ocr_pdf_book(path, report)
                 content = result.content
-                content.description = (
-                    f"OCR · {result.page_count} 页\n原文件：{os.path.basename(path)}"
-                )
+                note_count = 0
+                missing_notes = 0
+                for chapter in content.chapters:
+                    extraction = extract_notes(chapter.text)
+                    note_count += len(extraction.notes)
+                    missing_notes += sum(1 for note in extraction.notes if note.missing)
+                description = f"OCR · {result.page_count} 页"
+                if note_count:
+                    description += f" · {note_count} 条注释"
+                    if missing_notes:
+                        description += f"（{missing_notes} 条待核对）"
+                content.description = f"{description}\n原文件：{os.path.basename(path)}"
                 ocr_dir = self.store.root / "ocr"
                 epub_path = save_ocr_epub(content, ocr_dir)
                 book = self.store.add_book(content, str(epub_path))
                 imported.append(book)
-                self._show_toast(f"OCR 完成：{content.title}")
+                message = f"OCR 完成：{content.title}"
+                if missing_notes:
+                    message += f"（{missing_notes} 条注释待核对）"
+                self._show_toast(message)
             except OcrCancelled:
                 progress.close()
                 self._show_toast("已取消 OCR")

@@ -18,8 +18,9 @@ from typing import Callable, List, Optional, Sequence, Tuple
 from xml.sax.saxutils import escape as xml_escape
 
 from .models import BookContent, Chapter, count_words
+from .notes import looks_like_note_definition
 
-OCR_DPI = 240
+OCR_DPI = 220
 ProgressCallback = Callable[[int, int, str], bool]
 
 
@@ -155,14 +156,26 @@ def _join_line_text(lines: Sequence[OcrLine]) -> str:
     return re.sub(r"[ \t]+", " ", output).strip()
 
 
+def _split_line_blocks(lines: List[OcrLine], body_height: float) -> List[List[OcrLine]]:
+    """按大的垂直间距切分正文块，避免把页脚注释块当成正文段落。"""
+    blocks: List[List[OcrLine]] = []
+    current: List[OcrLine] = []
+    for line in lines:
+        if current and line.y0 - current[-1].y1 > max(body_height * 1.15, 20.0):
+            blocks.append(current)
+            current = []
+        current.append(line)
+    if current:
+        blocks.append(current)
+    return blocks
+
+
 def _paragraphs_for_page(lines: List[OcrLine], page_index: int) -> List[OcrParagraph]:
     usable = [line for line in lines if line.text and not _is_page_number(line.text)]
     if not usable:
         return []
     heights = [line.height for line in usable if len(line.text) >= 3]
     body_height = median(heights) if heights else median(line.height for line in usable) or 40.0
-    left_values = sorted(line.x0 for line in usable if len(line.text) >= 5)
-    body_left = left_values[max(0, int(len(left_values) * 0.1) - 1)] if left_values else min(line.x0 for line in usable)
 
     paragraphs: List[OcrParagraph] = []
     group: List[OcrLine] = []
@@ -184,26 +197,33 @@ def _paragraphs_for_page(lines: List[OcrLine], page_index: int) -> List[OcrParag
             )
         group.clear()
 
-    for line in usable:
-        is_heading = (
-            len(line.text) <= 40
-            and line.height >= body_height * 1.22
-            and not line.text.endswith(_TERMINAL_PUNCT)
-        )
+    for block in _split_line_blocks(usable, body_height):
         if group:
-            previous = group[-1]
-            gap = line.y0 - previous.y1
-            indent = line.x0 - body_left
-            new_paragraph = (
-                is_heading
-                or gap > max(body_height * 0.72, 14.0)
-                or indent > max(body_height * 1.15, 18.0)
-            )
-            if new_paragraph:
-                flush()
-        group.append(line)
-        if is_heading:
             flush()
+        left_values = [line.x0 for line in block if len(line.text) >= 3]
+        block_left = min(left_values) if left_values else min(line.x0 for line in block)
+        indent_limit = max(body_height * 1.15, 18.0)
+        in_note = False
+        for line in block:
+            note_start = looks_like_note_definition(line.text)
+            is_heading = (
+                not note_start
+                and len(line.text) <= 40
+                and line.height >= body_height * 1.22
+                and not line.text.endswith(_TERMINAL_PUNCT)
+            )
+            if group:
+                indent = line.x0 - block_left
+                if note_start:
+                    flush()
+                elif not in_note and (is_heading or indent > indent_limit):
+                    flush()
+            group.append(line)
+            if is_heading:
+                flush()
+                in_note = False
+            elif note_start:
+                in_note = True
     flush()
     return paragraphs
 

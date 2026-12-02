@@ -6,13 +6,12 @@ import html as html_lib
 import re
 from typing import Dict, List, Optional, Tuple
 
-from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QKeySequence, QPainter, QPen
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
     QButtonGroup,
-    QComboBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -22,7 +21,6 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QScrollArea,
-    QSizePolicy,
     QSlider,
     QTextBrowser,
     QTreeWidget,
@@ -33,8 +31,8 @@ from PySide6.QtWidgets import (
 
 from .models import Chapter
 from .notes import Note
-from .storage import DEFAULT_SETTINGS, Store
-from .theme import THEME_ORDER, THEMES, Theme, get_theme, icon, icon_pixmap, preferred_ui_font
+from .storage import DEFAULT_SETTINGS
+from .theme import THEME_ORDER, Theme, get_theme, preferred_ui_font
 from .widgets import ChevronComboBox, IconButton, SearchBox
 
 
@@ -277,7 +275,12 @@ class NotesPanel(QFrame):
         self._chapter_title = chapter_title or ""
         self._notes = list(notes)
         self.chapter_label.setText(self._chapter_title)
-        self.count_label.setText(f"{len(self._notes)} 条" if self._notes else "0 条")
+        missing = sum(1 for note in self._notes if note.missing)
+        if self._notes:
+            text = f"{len(self._notes)} 条" + (f" · {missing} 条缺失" if missing else "")
+        else:
+            text = "0 条"
+        self.count_label.setText(text)
         self._render()
 
     def highlight_note(self, index: int) -> None:
@@ -323,10 +326,11 @@ class NotesPanel(QFrame):
         for index, note in enumerate(self._notes):
             marker = html_lib.escape(note.label or f"[{note.key}]")
             body = html_lib.escape(note.text).replace("\n", "<br/>")
+            marker_color = theme.muted if note.missing else theme.accent
             parts.append(
                 f'<p style="margin:0 0 14px 0;"><a name="note-{index}"></a>'
                 f'<a href="note:{index}" style="color:{html_lib.escape(theme.text)}; text-decoration:none;">'
-                f'<span style="color:{html_lib.escape(theme.accent)}; font-weight:600;">{marker}</span>'
+                f'<span style="color:{html_lib.escape(marker_color)}; font-weight:600;">{marker}</span>'
                 f'&nbsp;&nbsp;{body}</a></p>'
             )
         parts.append("</body></html>")

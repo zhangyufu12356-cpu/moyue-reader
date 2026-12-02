@@ -305,6 +305,26 @@ class NotesTests(unittest.TestCase):
         self.assertEqual(extraction.body, text)
         self.assertEqual(extraction.notes, [])
 
+    def test_missing_note_marker_is_flagged(self):
+        text = "正文里有(4)和(5)。\n\n注释\n（4）已有注释。\n（6）另一条。"
+        extraction = extract_notes(text)
+        self.assertTrue(extraction.by_key["5"].missing)
+        self.assertFalse(extraction.by_key["4"].missing)
+        self.assertIn("未识别", extraction.by_key["5"].text)
+
+    def test_note_definition_lines_stay_separate(self):
+        lines = [
+            OcrLine("正文第一段。", 100, 100, 700, 140),
+            OcrLine("注释", 100, 210, 300, 240),
+            OcrLine("（1）第一条注释。", 100, 270, 700, 300),
+            OcrLine("（2）第二条注释。", 100, 330, 700, 360),
+        ]
+        paragraphs = _paragraphs_for_page(lines, 0)
+        note_paragraphs = [paragraph.text for paragraph in paragraphs if "第一条" in paragraph.text or "第二条" in paragraph.text]
+        self.assertEqual(len(note_paragraphs), 2)
+        self.assertIn("第一条", note_paragraphs[0])
+        self.assertIn("第二条", note_paragraphs[1])
+
 
 class OcrTests(unittest.TestCase):
     def test_paragraph_grouping_uses_indentation_and_headings(self):
