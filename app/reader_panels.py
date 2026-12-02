@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html as html_lib
 import re
 from typing import Dict, List, Optional, Tuple
 
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSlider,
+    QTextBrowser,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -30,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from .models import Chapter
+from .notes import Note
 from .storage import DEFAULT_SETTINGS, Store
 from .theme import THEME_ORDER, THEMES, Theme, get_theme, icon, icon_pixmap, preferred_ui_font
 from .widgets import ChevronComboBox, IconButton, SearchBox
@@ -216,6 +219,119 @@ class TocPanel(QFrame):
         index = item.data(Qt.UserRole)
         if isinstance(index, int):
             self.chapter_selected.emit(index)
+
+
+class NotesPanel(QFrame):
+    note_selected = Signal(int)
+    closed = Signal()
+
+    def __init__(self, theme: Theme, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.setObjectName("Panel")
+        self.setFixedWidth(400)
+        self._theme = theme
+        self._notes: List[Note] = []
+        self._chapter_title = ""
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 18, 16)
+        layout.setSpacing(10)
+
+        header = QHBoxLayout()
+        title = QLabel("注释", self)
+        title.setObjectName("PanelTitle")
+        header.addWidget(title)
+        header.addStretch(1)
+        self.count_label = QLabel("", self)
+        self.count_label.setObjectName("PanelHint")
+        header.addWidget(self.count_label)
+        self.close_button = IconButton("close", "关闭注释", theme.muted, 16, 30, self)
+        self.close_button.clicked.connect(self.closed)
+        header.addWidget(self.close_button)
+        layout.addLayout(header)
+
+        self.chapter_label = QLabel("", self)
+        self.chapter_label.setObjectName("PanelHint")
+        self.chapter_label.setWordWrap(True)
+        layout.addWidget(self.chapter_label)
+        hint = QLabel("点击注释可回到正文标记，Esc 关闭", self)
+        hint.setObjectName("PanelHint")
+        layout.addWidget(hint)
+
+        self.browser = QTextBrowser(self)
+        self.browser.setObjectName("NotesBrowser")
+        self.browser.setFrameShape(QFrame.NoFrame)
+        self.browser.setReadOnly(True)
+        self.browser.setOpenLinks(False)
+        self.browser.setOpenExternalLinks(False)
+        self.browser.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.browser.document().setDocumentMargin(0)
+        self.browser.anchorClicked.connect(self._on_anchor)
+        layout.addWidget(self.browser, 1)
+
+    def set_theme(self, theme: Theme) -> None:
+        self._theme = theme
+        self.close_button.refresh_color(theme.muted)
+        self._render()
+
+    def set_notes(self, chapter_title: str, notes: List[Note]) -> None:
+        self._chapter_title = chapter_title or ""
+        self._notes = list(notes)
+        self.chapter_label.setText(self._chapter_title)
+        self.count_label.setText(f"{len(self._notes)} 条" if self._notes else "0 条")
+        self._render()
+
+    def highlight_note(self, index: int) -> None:
+        if not 0 <= index < len(self._notes):
+            return
+        try:
+            self.browser.scrollToAnchor(f"note-{index}")
+        except Exception:
+            pass
+
+    def focus_first(self) -> None:
+        self.browser.setFocus(Qt.OtherFocusReason)
+
+    def _on_anchor(self, url) -> None:
+        value = url.toString()
+        if not value.startswith("note:"):
+            return
+        try:
+            index = int(value.split(":", 1)[1])
+        except (TypeError, ValueError):
+            return
+        if 0 <= index < len(self._notes):
+            self.note_selected.emit(index)
+
+    def _render(self) -> None:
+        if not hasattr(self, "browser"):
+            return
+        theme = self._theme
+        if not self._notes:
+            text_color = html_lib.escape(theme.muted)
+            self.browser.setHtml(
+                '<html><body style="margin:0; background:transparent; '
+                f'color:{text_color}; font-size:13px; line-height:1.6;">'
+                "<p style=\"margin-top:28px; text-align:center;\">本章没有注释</p>"
+                "</body></html>"
+            )
+            return
+        parts = [
+            '<html><body style="margin:0; background:transparent; '
+            f'color:{html_lib.escape(theme.text)}; font-family:{html_lib.escape(preferred_ui_font())}; '
+            'font-size:13px; line-height:1.62;">'
+        ]
+        for index, note in enumerate(self._notes):
+            marker = html_lib.escape(note.label or f"[{note.key}]")
+            body = html_lib.escape(note.text).replace("\n", "<br/>")
+            parts.append(
+                f'<p style="margin:0 0 14px 0;"><a name="note-{index}"></a>'
+                f'<a href="note:{index}" style="color:{html_lib.escape(theme.text)}; text-decoration:none;">'
+                f'<span style="color:{html_lib.escape(theme.accent)}; font-weight:600;">{marker}</span>'
+                f'&nbsp;&nbsp;{body}</a></p>'
+            )
+        parts.append("</body></html>")
+        self.browser.setHtml("".join(parts))
+        self.browser.verticalScrollBar().setValue(0)
 
 
 class SettingsPanel(QFrame):

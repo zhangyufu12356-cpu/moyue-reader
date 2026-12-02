@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pymupdf
 
 from app.models import BookContent, Chapter
+from app.notes import extract_notes, note_marker_matches
 from app.ocr import (
     OcrLine,
     OcrParagraph,
@@ -276,6 +277,33 @@ class PdfParserTests(unittest.TestCase):
             doc.close()
             with self.assertRaises(BookParseError):
                 parse_pdf(str(path))
+
+
+class NotesTests(unittest.TestCase):
+    def test_extract_footnotes_and_remove_section(self):
+        text = (
+            "正文开始（1），这里还有[2]和〔3〕。\n\n"
+            "注释\n"
+            "（1）第一条注释。\n"
+            "[2] 第二条注释。\n"
+            "〔3〕第三条注释。"
+        )
+        extraction = extract_notes(text)
+        self.assertEqual(len(extraction.notes), 3)
+        self.assertEqual([note.key for note in extraction.notes], ["1", "2", "3"])
+        self.assertNotIn("注释", extraction.body)
+        self.assertIn("正文开始", extraction.body)
+        self.assertEqual(extraction.by_key["2"].text, "第二条注释。")
+
+    def test_marker_matches_variants(self):
+        matches = note_marker_matches("甲(1)，乙[2]，丙〔3〕，丁①。")
+        self.assertEqual([key for _, _, key in matches], ["1", "2", "3", "1"])
+
+    def test_no_notes_keeps_text(self):
+        text = "只有正文，没有注释。"
+        extraction = extract_notes(text)
+        self.assertEqual(extraction.body, text)
+        self.assertEqual(extraction.notes, [])
 
 
 class OcrTests(unittest.TestCase):

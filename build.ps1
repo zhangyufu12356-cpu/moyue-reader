@@ -33,7 +33,7 @@ Copy-Item "LICENSES\LXGW-WenKai-OFL.txt" (Join-Path $appDir "LICENSES") -Force
 Copy-Item "LICENSES\PyMuPDF-AGPL-3.0.txt" (Join-Path $appDir "LICENSES") -Force
 Get-ChildItem "LICENSES\*" -File | Where-Object { $_.Name -notin @('LXGW-WenKai-OFL.txt','PyMuPDF-AGPL-3.0.txt') } | Copy-Item -Destination (Join-Path $appDir "LICENSES") -Force
 
-$zipPath = Join-Path $releaseRoot "墨阅-1.2.0-win64.zip"
+$zipPath = Join-Path $releaseRoot "墨阅-1.3.0-win64.zip"
 Compress-Archive -Path $appDir -DestinationPath $zipPath -CompressionLevel Optimal -Force
 
 $exe = Get-Item (Join-Path $appDir "墨阅.exe")

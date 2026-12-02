@@ -10,12 +10,15 @@
 
 ![OCR 阅读](docs/screenshots/ocr-book.png)
 
+![注释侧栏](docs/screenshots/notes.png)
+
 ## 功能
 
 - **本地书架**：导入 TXT / EPUB / PDF，支持拖拽文件、搜索书名作者、最近阅读、阅读进度、继续阅读。
 - **书籍信息**：自动读取书名、作者、封面；可以手动修改书名/作者、更换封面、在文件夹中定位原文件。
 - **章节识别**：TXT 自动识别「第 X 章 / 卷 / 回 / 序章 / 楔子 / 番外」等标题；无章节文件会按长度智能分段。EPUB 支持 EPUB2 / EPUB3 目录结构与封面。PDF 支持自带目录（书签）、元数据与首页封面，并自动清理页眉、页脚、页码；没有目录时按标题和字号识别章节。
 - **扫描版 PDF OCR**：导入没有文字层的 PDF 时，提示使用内置中文 OCR；识别后自动生成带章节和封面的 EPUB 加入书架。全程本机离线运行，显示逐页进度，可随时取消。
+- **自动注释**：识别章节末尾的「注释」区，把正文中的 `(1)`、`[2]`、`①` 等标记变成可点击链接；右侧注释栏列出注释全文，点击注释条目可回到正文标记；`Ctrl+Shift+N` 或顶栏注释按钮打开。
 - **中文编码**：自动识别 UTF-8、GBK/GB18030、Big5、UTF-16（含 BOM 与无 BOM 情况）。
 - **阅读体验**：5 套主题（米黄 / 素白 / 护眼 / 夜间 / 墨黑）、内置霞鹜文楷、系统字体选择、字号、行距、段距、版心宽度、两端/左对齐。
 - **目录 / 搜索 / 书签**：章节目录可过滤；全书或当前章搜索，点击结果跳到原文并高亮；阅读位置一键加书签，书签页可回跳和删除。
@@ -101,6 +104,7 @@ app/
   reader_panels.py  目录/阅读设置/搜索
   dialogs.py        书籍信息、全局设置
   parsers.py        TXT/EPUB/PDF 解析、编码检测、章节切分
+  notes.py          注释识别、标记匹配与正文拆分
   ocr.py            扫描版 PDF 的本地 OCR、分章与 EPUB 生成
   storage.py        本地 JSON 持久化
   theme.py          5 套主题与图标
@@ -143,5 +147,5 @@ Because the application bundles PyMuPDF (AGPL/commercial dual license), redistri
 
 ## 版本记录
 
-见 [CHANGELOG.md](CHANGELOG.md)。当前发布版本为 **1.2.0**。
+见 [CHANGELOG.md](CHANGELOG.md)。当前发布版本为 **1.3.0**。
 

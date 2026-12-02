@@ -430,6 +430,13 @@ QTextBrowser#Reader {
     selection-color: $reader_text;
 }
 QTextBrowser#Reader QScrollBar:vertical { width: 8px; }
+QTextBrowser#NotesBrowser {
+    background: transparent;
+    border: none;
+    color: $text;
+    selection-background-color: $selection;
+}
+QTextBrowser#NotesBrowser QScrollBar:vertical { width: 8px; }
 QMenu {
     background: $card;
     border: 1px solid $border;
@@ -568,6 +575,7 @@ _ICONS = {
     "books": '<path d="M4 19V5a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v14"/><path d="M4 19a2 2 0 0 0 2 2h13V5a2 2 0 0 0-2-2h-4"/><path d="M11 7h3M11 11h3M11 15h3"/>',
     "clock": '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
     "bookmark": '<path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4z"/>',
+    "note": '<path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-7l-4 3v-3H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M8 9h8M8 13h5"/>',
     "settings": '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
     "search": '<circle cx="10.7" cy="10.7" r="6.2"/><path d="m15.4 15.4 4.3 4.3"/>',

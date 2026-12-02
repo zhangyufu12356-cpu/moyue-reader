@@ -42,7 +42,9 @@ from PySide6.QtWidgets import (
 )
 
 from .models import BookContent, LibraryBook
+from .notes import Note, NoteExtraction, extract_notes, note_marker_matches
 from .reader_panels import (
+    NotesPanel,
     SearchDialog,
     SettingsPanel,
     TocPanel,
@@ -137,6 +139,7 @@ class ReaderPage(QWidget):
         self._current_query = ""
         self._last_resize_ratio: Optional[float] = None
         self._syncing_width = False
+        self._note_cache: Dict[int, NoteExtraction] = {}
 
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
@@ -187,6 +190,7 @@ class ReaderPage(QWidget):
 
         self.search_button = self._top_button("search", "全书搜索 (Ctrl+F)", self.open_search)
         self.bookmark_button = self._top_button("bookmark", "添加书签 (Ctrl+B)", self.add_bookmark)
+        self.notes_button = self._top_button("note", "本章注释", self.toggle_notes)
         self.toc_button = self._top_button("toc", "目录 (Ctrl+T)", self.toggle_toc)
         self.settings_button = self._top_button("type", "阅读设置 (Ctrl+,)", self.toggle_settings)
         self.fullscreen_button = self._top_button(
@@ -195,6 +199,7 @@ class ReaderPage(QWidget):
         for button in (
             self.search_button,
             self.bookmark_button,
+            self.notes_button,
             self.toc_button,
             self.settings_button,
             self.fullscreen_button,
@@ -213,6 +218,7 @@ class ReaderPage(QWidget):
         self.browser.zoom_requested.connect(self._change_font_size)
         self.browser.bookmark_requested.connect(self.add_bookmark)
         self.browser.search_selection_requested.connect(self.open_search)
+        self.browser.anchorClicked.connect(self._on_anchor_clicked)
         self.browser.verticalScrollBar().valueChanged.connect(self._on_scroll)
         self.body_layout.addWidget(self.browser, 0)
         self.body_layout.addStretch(1)
@@ -269,6 +275,10 @@ class ReaderPage(QWidget):
         self.toc_panel.closed.connect(self.close_panels)
         self.toc_panel.chapter_selected.connect(self._on_toc_chapter)
         self.toc_panel.hide()
+        self.notes_panel = NotesPanel(self._theme, self)
+        self.notes_panel.closed.connect(self.close_panels)
+        self.notes_panel.note_selected.connect(self._on_note_selected)
+        self.notes_panel.hide()
         self.settings_panel = SettingsPanel(self._theme, self.settings, self)
         self.settings_panel.closed.connect(self.close_panels)
         self.settings_panel.settings_changed.connect(self._on_settings_changed)
@@ -295,6 +305,7 @@ class ReaderPage(QWidget):
         add("Ctrl+Right", self.next_chapter)
         add("Ctrl+Left", self.previous_chapter)
         add("Ctrl+B", self.add_bookmark)
+        add("Ctrl+Shift+N", self.toggle_notes)
         add("Ctrl+T", self.toggle_toc)
         add("Ctrl+,", self.toggle_settings)
         add("F11", self.fullscreen_requested.emit)
@@ -327,6 +338,7 @@ class ReaderPage(QWidget):
         for button in (
             self.search_button,
             self.bookmark_button,
+            self.notes_button,
             self.toc_button,
             self.settings_button,
             self.fullscreen_button,
@@ -354,6 +366,8 @@ class ReaderPage(QWidget):
         self.content = content
         self.chapters = content.chapters
         self.settings = dict(self.store.settings)
+        self._note_cache.clear()
+        self.notes_panel.set_notes("", [])
         index = book.chapter_index if start_chapter is None else start_chapter
         ratio = book.chapter_ratio if start_ratio is None else start_ratio
         index = max(0, min(len(self.chapters) - 1, int(index or 0)))
@@ -390,6 +404,7 @@ class ReaderPage(QWidget):
         self.chapter_label.setText(QFontMetrics(self.chapter_label.font()).elidedText(text, Qt.ElideRight, 510))
         self.chapter_label.setToolTip(text)
         self.toc_panel.update_current(self._chapter_index)
+        self._refresh_notes_panel()
         if self.book is not None:
             self.title_changed.emit(f"{self.book.title} · {title}")
 
@@ -450,7 +465,8 @@ class ReaderPage(QWidget):
         paragraph_block.setTextIndent(size * 2.0)
         paragraph_block.setAlignment(alignment)
 
-        lines = self._display_paragraphs(chapter.text or "")
+        extraction = self._chapter_notes()
+        lines = self._display_paragraphs(extraction.body if extraction.notes else (chapter.text or ""))
         if not lines:
             muted = QTextCharFormat()
             muted.setFont(QFont(family, max(12, int(size * 0.8))))
@@ -478,7 +494,7 @@ class ReaderPage(QWidget):
                     cursor.setCharFormat(divider_format)
                     cursor.insertText(line)
                 else:
-                    cursor.insertText(line)
+                    self._insert_note_linked_text(cursor, line, body_format, extraction)
 
             end_format = QTextCharFormat()
             end_format.setFont(QFont(family, max(10, int(size * 0.6))))
@@ -524,6 +540,135 @@ class ReaderPage(QWidget):
                 bar.setValue(max(bar.minimum(), bar.value() + rect.top()))
         except Exception:
             pass
+
+    def _insert_note_linked_text(
+        self,
+        cursor: QTextCursor,
+        text: str,
+        base_format: QTextCharFormat,
+        extraction: NoteExtraction,
+    ) -> None:
+        by_key = extraction.by_key
+        last = 0
+        for start, end, key in note_marker_matches(text):
+            if key not in by_key or start < last:
+                continue
+            if start > last:
+                cursor.insertText(text[last:start], base_format)
+            link_format = QTextCharFormat(base_format)
+            link_format.setAnchor(True)
+            link_format.setAnchorHref(f"note:{key}")
+            link_format.setForeground(QColor(self._theme.accent))
+            link_format.setFontUnderline(True)
+            cursor.insertText(text[start:end], link_format)
+            last = end
+        if last < len(text):
+            cursor.insertText(text[last:], base_format)
+
+    # ---------------- notes ----------------
+    def _chapter_notes(self) -> NoteExtraction:
+        chapter = self._chapter()
+        if chapter is None:
+            return NoteExtraction(body="", notes=[])
+        if self._chapter_index not in self._note_cache:
+            self._note_cache[self._chapter_index] = extract_notes(chapter.text or "")
+        return self._note_cache[self._chapter_index]
+
+    def _refresh_notes_panel(self) -> None:
+        if not hasattr(self, "notes_panel"):
+            return
+        extraction = self._chapter_notes()
+        notes = extraction.notes
+        chapter = self._chapter()
+        title = chapter.title if chapter is not None else ""
+        if notes:
+            self.notes_button.setEnabled(True)
+            self.notes_button.setToolTip(f"注释（{len(notes)}） (Ctrl+Shift+N)")
+        else:
+            self.notes_button.setEnabled(False)
+            self.notes_button.setToolTip("本章没有注释")
+        if self._active_panel is self.notes_panel:
+            self.notes_panel.set_notes(title, notes)
+
+    def _on_anchor_clicked(self, url) -> None:
+        value = url.toString()
+        if not value.startswith("note:"):
+            return
+        key = value.split(":", 1)[1]
+        self._show_note_by_key(key)
+
+    def _show_note_by_key(self, key: str) -> None:
+        extraction = self._chapter_notes()
+        notes = extraction.notes
+        index = next((position for position, note in enumerate(notes) if note.key == key), -1)
+        if index < 0:
+            self.toast.show_message("没有找到这条注释")
+            return
+        self.notes_panel.set_notes(self._chapter_title_value(), notes)
+        self.open_panel(self.notes_panel)
+        self.notes_panel.highlight_note(index)
+
+    def _on_note_selected(self, index: int) -> None:
+        extraction = self._chapter_notes()
+        if not 0 <= index < len(extraction.notes):
+            return
+        note = extraction.notes[index]
+        cursor = self._find_note_marker_cursor(note.key)
+        if cursor is None:
+            self.toast.show_message("没有找到正文中的注释标记")
+            return
+        self.browser.setTextCursor(cursor)
+        self.browser.ensureCursorVisible()
+        self._nudge_after_jump()
+
+    def _find_note_marker_cursor(self, key: str):
+        document = self.browser.document()
+        candidates = [
+            f"[{key}]",
+            f"（{key}）",
+            f"({key})",
+            f"〔{key}〕",
+            f"【{key}】",
+            f"[{key}",
+            f"（{key}",
+            f"({key}",
+        ]
+        seen = set()
+        for candidate in candidates:
+            if candidate in seen:
+                continue
+            seen.add(candidate)
+            cursor = document.find(candidate)
+            if not cursor.isNull():
+                cursor.setPosition(cursor.selectionStart())
+                cursor.setPosition(cursor.selectionEnd(), QTextCursor.KeepAnchor)
+                return cursor
+        plain = document.toPlainText()
+        for start, end, found_key in note_marker_matches(plain):
+            if found_key == key:
+                cursor = QTextCursor(document)
+                cursor.setPosition(start)
+                cursor.setPosition(end, QTextCursor.KeepAnchor)
+                return cursor
+        return None
+
+    def _chapter_title_value(self) -> str:
+        chapter = self._chapter()
+        return chapter.title if chapter is not None else ""
+
+    def _chapter_notes_count(self) -> int:
+        return len(self._chapter_notes().notes)
+
+    def toggle_notes(self) -> None:
+        extraction = self._chapter_notes()
+        if not extraction.notes:
+            self.toast.show_message("本章没有注释")
+            return
+        if self._active_panel is self.notes_panel:
+            self.close_panels()
+            return
+        self.notes_panel.set_notes(self._chapter_title_value(), extraction.notes)
+        self.open_panel(self.notes_panel)
 
     def _display_paragraphs(self, text: str) -> List[str]:
         normalized = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -919,6 +1064,7 @@ class ReaderPage(QWidget):
         self._theme = theme
         self._sync_icons()
         self.toc_panel.set_theme(theme)
+        self.notes_panel.set_theme(theme)
         self.settings_panel.set_theme(theme)
         if self.book is not None and self.chapters:
             ratio = self._scroll_ratio()
@@ -967,6 +1113,8 @@ class ReaderPage(QWidget):
         if panel is self.toc_panel:
             self.toc_panel.update_current(self._chapter_index, scroll=True)
             QTimer.singleShot(220, self.toc_panel.focus_filter)
+        elif panel is self.notes_panel:
+            QTimer.singleShot(220, self.notes_panel.focus_first)
         else:
             QTimer.singleShot(220, self.settings_panel.focus_first)
 

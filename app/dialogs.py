@@ -28,7 +28,7 @@ from .models import LibraryBook
 from .reader_panels import ThemeSwatch
 from .storage import Store
 from .theme import THEME_ORDER, Theme, app_stylesheet
-from .widgets import CoverWidget, IconButton
+from .widgets import CoverWidget
 from . import __version__
 
 
@@ -61,9 +61,6 @@ class BookDetailsDialog(QDialog):
         title.setObjectName("PanelTitle")
         header.addWidget(title)
         header.addStretch(1)
-        close = IconButton("close", "关闭", theme.muted, 16, 30, self)
-        close.clicked.connect(self.reject)
-        header.addWidget(close)
         root.addLayout(header)
 
         content = QHBoxLayout()
@@ -238,9 +235,6 @@ class SettingsDialog(QDialog):
         title.setObjectName("PanelTitle")
         header.addWidget(title)
         header.addStretch(1)
-        self._close_button = IconButton("close", "关闭", theme.muted, 16, 30, self)
-        self._close_button.clicked.connect(self.accept)
-        header.addWidget(self._close_button)
         root.addLayout(header)
         subtitle = QLabel("墨阅是一款完全本地的小说阅读器，你的书和阅读记录只保存在这台电脑上。", self)
         subtitle.setObjectName("PanelHint")
@@ -353,7 +347,6 @@ class SettingsDialog(QDialog):
         for key, swatch in self._swatches.items():
             swatch.set_panel_theme(theme)
             swatch.setChecked(key == theme.key)
-        self._close_button.refresh_color(theme.muted)
         # 顶层对话框不会总是随 QApplication 样式表自动重绘，显式刷新一次。
         self.setStyleSheet(app_stylesheet(theme))
         self.update()
