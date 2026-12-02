@@ -47,6 +47,7 @@ class LibraryBook:
     id: str
     path: str
     title: str
+    original_path: str = ""
     author: str = "佚名"
     fmt: str = "txt"
     size: int = 0
@@ -65,6 +66,18 @@ class LibraryBook:
     def available(self) -> bool:
         try:
             return os.path.isfile(self.path)
+        except OSError:
+            return False
+
+    @property
+    def source_path(self) -> str:
+        """原文件路径；OCR 书籍的阅读副本 path 与原件 original_path 不同。"""
+        return self.original_path or self.path
+
+    @property
+    def source_available(self) -> bool:
+        try:
+            return os.path.isfile(self.source_path)
         except OSError:
             return False
 
@@ -96,6 +109,7 @@ class LibraryBook:
             "id": self.id,
             "path": self.path,
             "title": self.title,
+            "original_path": self.original_path,
             "author": self.author,
             "fmt": self.fmt,
             "size": self.size,
@@ -119,6 +133,7 @@ class LibraryBook:
         values.setdefault("id", new_id())
         values.setdefault("path", "")
         values.setdefault("title", "未命名")
+        values.setdefault("original_path", "")
         values.setdefault("author", "佚名")
         values.setdefault("fmt", "txt")
         try:

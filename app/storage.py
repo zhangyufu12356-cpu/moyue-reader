@@ -336,12 +336,16 @@ class Store:
         except (OSError, TypeError):
             return None
         for book in self.books:
-            try:
-                current = os.path.normcase(os.path.abspath(book.path))
-            except (OSError, TypeError):
-                continue
-            if current == target:
-                return book
+            candidates = [book.path]
+            if book.original_path:
+                candidates.append(book.original_path)
+            for candidate in candidates:
+                try:
+                    current = os.path.normcase(os.path.abspath(candidate))
+                except (OSError, TypeError):
+                    continue
+                if current == target:
+                    return book
         return None
 
     def save_cover_bytes(self, book_id: str, data: Optional[bytes]) -> str:
@@ -362,8 +366,13 @@ class Store:
             return ""
         return self.save_cover_bytes(book_id, data)
 
-    def add_book(self, content: BookContent, source_path: str) -> LibraryBook:
-        existing = self.find_by_path(source_path)
+    def add_book(
+        self,
+        content: BookContent,
+        source_path: str,
+        original_path: str = "",
+    ) -> LibraryBook:
+        existing = self.find_by_path(original_path or source_path)
         if existing is not None:
             return existing
         book_id = new_id()
@@ -376,6 +385,7 @@ class Store:
             id=book_id,
             path=os.path.abspath(source_path),
             title=(content.title or Path(source_path).stem).strip(),
+            original_path=os.path.abspath(original_path or source_path),
             author=(content.author or "佚名").strip(),
             fmt=(content.fmt or "txt").lower(),
             size=size,
@@ -386,6 +396,21 @@ class Store:
             description=content.description,
         )
         self.books.append(book)
+        self.save_library()
+        return book
+
+    def relink_source(self, book_id: str, path: str) -> Optional[LibraryBook]:
+        book = self.find_book(book_id)
+        if book is None:
+            return None
+        target = os.path.abspath(path)
+        book.original_path = target
+        if book.fmt != "ocr" or not os.path.isfile(book.path):
+            book.path = target
+            try:
+                book.size = os.path.getsize(target)
+            except OSError:
+                pass
         self.save_library()
         return book
 

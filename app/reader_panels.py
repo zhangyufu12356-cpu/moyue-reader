@@ -182,7 +182,8 @@ class TocPanel(QFrame):
         digits = max(2, len(str(max(1, len(chapters)))))
         for index, chapter in enumerate(chapters):
             prefix = str(index + 1).rjust(digits)
-            item = QListWidgetItem(f"{prefix}   {chapter.title}")
+            indent = "    " * max(0, min(int(chapter.level or 1), 3) - 1)
+            item = QListWidgetItem(f"{indent}{prefix}   {chapter.title}")
             item.setData(Qt.UserRole, index)
             item.setToolTip(chapter.title)
             self.list.addItem(item)

@@ -401,6 +401,17 @@ class OcrTests(unittest.TestCase):
         )
         self.assertTrue(_is_heading(OcrParagraph("狂人日记", 58, 0, 300, 500, 1), 38, 100))
 
+    def test_txt_major_headings_create_levels(self):
+        with temp_dir() as tmp:
+            path = Path(tmp) / "hierarchy.txt"
+            path.write_text(
+                "第一卷 风起\n\n第一章 初见\n\n正文一。\n\n第二章 再会\n\n正文二。\n",
+                encoding="utf-8",
+            )
+            book = parse_txt(str(path))
+            self.assertEqual([chapter.title for chapter in book.chapters], ["第一卷 风起", "第一章 初见", "第二章 再会"])
+            self.assertEqual([chapter.level for chapter in book.chapters], [1, 2, 2])
+
     def test_ocr_epub_roundtrip(self):
         with temp_dir() as tmp:
             content = BookContent(
@@ -486,6 +497,25 @@ class StorageTests(unittest.TestCase):
             saved = store.cover_path(book)
             self.assertTrue(saved.exists())
             self.assertEqual(saved.read_bytes(), b"fake-image-bytes")
+
+    def test_original_path_and_relink(self):
+        with temp_dir() as tmp:
+            root = Path(tmp) / "data"
+            original = Path(tmp) / "original.pdf"
+            original.write_bytes(b"%PDF-1.4")
+            copy = Path(tmp) / "copy.epub"
+            copy.write_bytes(b"epub")
+            store = Store(root)
+            book = store.add_book(self.make_content(), str(copy), original_path=str(original))
+            self.assertEqual(Path(book.source_path), original)
+            self.assertTrue(book.source_available)
+            store2 = Store(root)
+            loaded = store2.find_book(book.id)
+            self.assertEqual(Path(loaded.original_path), original)
+            moved = Path(tmp) / "moved.pdf"
+            moved.write_bytes(b"%PDF-1.4")
+            store2.relink_source(book.id, str(moved))
+            self.assertEqual(Path(store2.find_book(book.id).source_path), moved)
 
     def test_fallback_when_data_path_is_not_writable(self):
         with temp_dir() as tmp:

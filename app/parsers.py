@@ -56,7 +56,21 @@ def _looks_like_heading(line: str) -> bool:
         return False
     if text.endswith(_BAD_HEADING_END):
         return False
+    if text.startswith("【") and text.endswith("】"):
+        text = text[1:-1].strip()
     return any(pattern.match(text) for pattern in _CHAPTER_PATTERNS)
+
+
+def _heading_level(line: str) -> int:
+    """1=卷/部级大标题，2=章/节级标题，0=不是标题。"""
+    text = line.strip().strip("\ufeff")
+    if text.startswith("【") and text.endswith("】"):
+        text = text[1:-1].strip()
+    if not _looks_like_heading(text):
+        return 0
+    if re.match(rf"^(?:第\s*{_CN_NUM}\s*[卷部集篇]|卷\s*{_CN_NUM}|上部|中部|下部|上卷|中卷|下卷)", text):
+        return 1
+    return 2
 
 
 def _clean_text(text: str) -> str:
@@ -256,26 +270,36 @@ def parse_txt(path: str) -> BookContent:
     title, author, description = _extract_metadata(text, path)
 
     lines = text.splitlines(keepends=True)
-    headings: List[Tuple[int, int, str]] = []
+    headings: List[Tuple[int, int, str, int]] = []
     offset = 0
     for line in lines:
         stripped = line.strip()
-        if _looks_like_heading(stripped):
+        level = _heading_level(stripped)
+        if level:
             start = offset + line.find(stripped) if stripped else offset
-            headings.append((start, offset + len(line), stripped))
+            headings.append((start, offset + len(line), stripped, level))
         offset += len(line)
 
     chapters: List[Chapter] = []
     if headings:
+        has_volume = any(level == 1 for _, _, _, level in headings)
         preamble = text[: headings[0][0]].strip()
         if len(preamble) >= 120:
             chapters.append(Chapter(title="前言", text=preamble, start=0))
-        for index, (heading_start, heading_end, heading_title) in enumerate(headings):
+        for index, (heading_start, heading_end, heading_title, heading_level) in enumerate(headings):
             content_start = heading_end
             content_end = headings[index + 1][0] if index + 1 < len(headings) else len(text)
             body = text[content_start:content_end].strip()
+            level = 2 if has_volume and heading_level == 2 else 1
             if body:
-                chapters.append(Chapter(title=heading_title, text=body, start=content_start))
+                chapters.append(
+                    Chapter(title=heading_title, text=body, start=content_start, level=level)
+                )
+            elif heading_level == 1:
+                # 只有卷名、没有卷首正文时也保留这一级目录，供层级目录显示。
+                chapters.append(
+                    Chapter(title=heading_title, text="", start=content_start, level=1)
+                )
     if not any(chapter.text.strip() for chapter in chapters):
         chapters = _split_plain_text(text)
     if not chapters:

@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from .bookmarks_page import BookmarksPage
 from .dialogs import BookDetailsDialog, SettingsDialog
+from .files_page import FilesPage
 from .library import LibraryPage
 from .models import LibraryBook
 from .notes import extract_notes
@@ -96,6 +97,13 @@ class MainWindow(QMainWindow):
         self.bookmarks.delete_bookmark.connect(self.delete_bookmark)
         self.stack.addWidget(self.bookmarks)
 
+        self.files = FilesPage(self.store, self.theme, self.stack)
+        self.files.open_requested.connect(self.open_book)
+        self.files.locate_requested.connect(self.locate_original)
+        self.files.relink_requested.connect(self.relink_original)
+        self.files.remove_requested.connect(self.remove_book)
+        self.stack.addWidget(self.files)
+
         self.reader = ReaderPage(self.store, self.theme, self.stack)
         self.reader.back_requested.connect(self.back_to_library)
         self.reader.theme_requested.connect(self.apply_theme)
@@ -144,6 +152,7 @@ class MainWindow(QMainWindow):
             ("all", "全部书籍", "books"),
             ("recent", "最近阅读", "clock"),
             ("bookmarks", "书签", "bookmark"),
+            ("files", "原文件", "file"),
         ):
             button = NavButton(text, icon_name, self.theme, sidebar)
             button.clicked.connect(lambda _checked=False, k=key: self.show_section(k))
@@ -190,12 +199,15 @@ class MainWindow(QMainWindow):
         add("Ctrl+1", lambda: self.show_section("all"))
         add("Ctrl+2", lambda: self.show_section("recent"))
         add("Ctrl+3", lambda: self.show_section("bookmarks"))
+        add("Ctrl+4", lambda: self.show_section("files"))
 
     def _focus_search(self) -> None:
         if self.stack.currentWidget() is self.reader:
             self.reader.open_search()
         elif self.stack.currentWidget() is self.library:
             self.library.focus_search()
+        elif self.stack.currentWidget() is self.files:
+            self.files.focus_search()
 
     def _shortcut_import(self) -> None:
         if self.stack.currentWidget() is not self.reader:
@@ -203,7 +215,7 @@ class MainWindow(QMainWindow):
 
     # ---------------- navigation ----------------
     def show_section(self, section: str) -> None:
-        if section not in ("all", "recent", "bookmarks"):
+        if section not in ("all", "recent", "bookmarks", "files"):
             return
         if self.stack.currentWidget() is self.reader:
             return
@@ -213,6 +225,9 @@ class MainWindow(QMainWindow):
         if section == "bookmarks":
             self.bookmarks.refresh(preserve_scroll=False)
             self.stack.setCurrentWidget(self.bookmarks)
+        elif section == "files":
+            self.files.refresh(preserve_scroll=False)
+            self.stack.setCurrentWidget(self.files)
         else:
             self.library.set_mode(section)
             if section == "all":
@@ -239,6 +254,9 @@ class MainWindow(QMainWindow):
         if self._return_section == "bookmarks":
             self.bookmarks.refresh(preserve_scroll=True)
             self.stack.setCurrentWidget(self.bookmarks)
+        elif self._return_section == "files":
+            self.files.refresh(preserve_scroll=True)
+            self.stack.setCurrentWidget(self.files)
         else:
             self.library.refresh(preserve_scroll=True)
             self.stack.setCurrentWidget(self.library)
@@ -287,6 +305,8 @@ class MainWindow(QMainWindow):
         self._return_section = self._section
         if self.stack.currentWidget() is self.bookmarks:
             self._return_section = "bookmarks"
+        elif self.stack.currentWidget() is self.files:
+            self._return_section = "files"
         elif self.stack.currentWidget() is self.library:
             self._return_section = self.library.mode
 
@@ -403,6 +423,7 @@ class MainWindow(QMainWindow):
 
         self.library.refresh(preserve_scroll=True)
         self.bookmarks.refresh(preserve_scroll=True)
+        self.files.refresh(preserve_scroll=True)
         if self.stack.currentWidget() is self.bookmarks:
             pass
         if imported:
@@ -495,7 +516,7 @@ class MainWindow(QMainWindow):
                 content.description = f"{description}\n原文件：{os.path.basename(path)}"
                 ocr_dir = self.store.root / "ocr"
                 epub_path = save_ocr_epub(content, ocr_dir)
-                book = self.store.add_book(content, str(epub_path))
+                book = self.store.add_book(content, str(epub_path), original_path=path)
                 imported.append(book)
                 message = f"OCR 完成：{content.title}"
                 if missing_notes:
@@ -573,19 +594,57 @@ class MainWindow(QMainWindow):
         if dialog.removed:
             self.library.refresh(preserve_scroll=True)
             self.bookmarks.refresh(preserve_scroll=True)
+            self.files.refresh(preserve_scroll=True)
             self._show_toast("已从书架移除")
         else:
             self.library.refresh(preserve_scroll=True)
             self.bookmarks.refresh(preserve_scroll=True)
+            self.files.refresh(preserve_scroll=True)
+
+    def locate_original(self, book_id: str) -> None:
+        book = self.store.find_book(book_id)
+        if book is None:
+            return
+        path = book.source_path
+        try:
+            if os.path.isfile(path):
+                import subprocess
+
+                subprocess.Popen(["explorer.exe", "/select,", os.path.normpath(path)])
+            else:
+                QMessageBox.information(self, "文件不存在", f"找不到原文件：\n{path}")
+        except OSError:
+            QMessageBox.information(self, "无法打开", "无法打开文件所在目录。")
+
+    def relink_original(self, book_id: str) -> None:
+        book = self.store.find_book(book_id)
+        if book is None:
+            return
+        start = os.path.dirname(book.source_path) if book.source_path else self._last_import_dir()
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "重新关联原文件",
+            start,
+            "书籍文件 (*.txt *.epub *.pdf *.md);;所有文件 (*)",
+        )
+        if not path:
+            return
+        updated = self.store.relink_source(book_id, path)
+        if updated is None:
+            return
+        self.library.refresh(preserve_scroll=True)
+        self.files.refresh(preserve_scroll=True)
+        self._show_toast("原文件路径已更新")
 
     def _locate_book(self, book: LibraryBook) -> None:
         try:
-            if os.path.isfile(book.path):
+            source = book.source_path
+            if os.path.isfile(source):
                 import subprocess
 
-                subprocess.Popen(["explorer.exe", "/select,", os.path.normpath(book.path)])
+                subprocess.Popen(["explorer.exe", "/select,", os.path.normpath(source)])
             else:
-                QMessageBox.information(self, "文件不存在", f"找不到文件：\n{book.path}")
+                QMessageBox.information(self, "文件不存在", f"找不到文件：\n{source}")
         except OSError:
             QMessageBox.information(self, "无法打开", "无法打开文件所在目录。")
 
@@ -607,6 +666,7 @@ class MainWindow(QMainWindow):
         if self.store.remove_book(book_id):
             self.library.refresh(preserve_scroll=True)
             self.bookmarks.refresh(preserve_scroll=True)
+            self.files.refresh(preserve_scroll=True)
             self._show_toast("已从书架移除")
 
     # ---------------- settings / theme ----------------
@@ -624,6 +684,7 @@ class MainWindow(QMainWindow):
         self.settings_button.set_theme(theme)
         self.library.apply_theme(theme)
         self.bookmarks.apply_theme(theme)
+        self.files.apply_theme(theme)
         self.reader.apply_theme(theme)
         if self._settings_dialog is not None and self._settings_dialog.isVisible():
             self._settings_dialog.set_theme(theme)
