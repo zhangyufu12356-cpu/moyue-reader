@@ -134,3 +134,7 @@ This project is licensed under the **GNU Affero General Public License v3.0**. S
 
 Because the application bundles PyMuPDF (AGPL/commercial dual license), redistributing the combined application requires compliance with the AGPL or a commercial PyMuPDF license. Third-party notices and font licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES](LICENSES/).
 
+## 版本记录
+
+见 [CHANGELOG.md](CHANGELOG.md)。当前发布版本为 **1.1.0**。
+
