@@ -8,6 +8,8 @@
 
 ![PDF 阅读](docs/screenshots/pdf.png)
 
+![OCR 阅读](docs/screenshots/ocr-book.png)
+
 ## 功能
 
 - **本地书架**：导入 TXT / EPUB / PDF，支持拖拽文件、搜索书名作者、最近阅读、阅读进度、继续阅读。
