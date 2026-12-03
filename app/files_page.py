@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import List, Optional
 
 from PySide6.QtCore import Qt, Signal
@@ -24,7 +25,23 @@ from .widgets import SearchBox
 
 
 def _display_path(path: str) -> str:
-    return os.path.normpath(path) if path else ""
+    if not path:
+        return ""
+    normalized = os.path.normpath(path)
+    home = os.path.normpath(os.path.expanduser("~"))
+    try:
+        if os.path.normcase(normalized) == os.path.normcase(home):
+            return "~"
+        prefix = home + os.sep
+        if os.path.normcase(normalized).startswith(os.path.normcase(prefix)):
+            return "~" + normalized[len(home):]
+        # 同一台机器上把书放在其他盘的用户目录时，也隐去用户名。
+        matched = re.match(r"^[A-Za-z]:\\Users\\[^\\]+\\(.*)$", normalized)
+        if matched:
+            return "~" + os.sep + matched.group(1)
+    except (OSError, ValueError):
+        pass
+    return normalized
 
 
 class FileRow(QFrame):
@@ -111,7 +128,7 @@ class FileRow(QFrame):
         layout.addLayout(actions)
 
     def _copy_path(self) -> None:
-        path = _display_path(self.book.source_path)
+        path = os.path.normpath(self.book.source_path) if self.book.source_path else ""
         if path:
             QApplication.clipboard().setText(path)
 
